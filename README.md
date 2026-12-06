@@ -1,4 +1,4 @@
-# Noche de Película
+# Ruleta
 
 Ruleta 3D (Three.js) -> marcos con interrogaciones -> mini juego para elegir película.
 
