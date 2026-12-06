@@ -1,0 +1,6 @@
+Sube aqui las imagenes de las peliculas con estos nombres:
+  the-other-zoey.jpg
+  palm-springs.jpg
+  five-blind-dates.jpg
+  upgraded.jpg
+(Si quieres otros nombres, cambia las rutas en la lista MOVIES al principio del script de index.html)
