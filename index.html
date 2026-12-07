@@ -29,7 +29,7 @@
   .btn:focus-visible{outline:3px solid var(--teal);outline-offset:4px}
   .title-top{position:fixed;top:1.2rem;left:0;right:0;text-align:center;font-family:var(--display);color:var(--velvet);font-size:clamp(.9rem,2.5vw,1.2rem);pointer-events:none}
 
-  #fx{position:fixed;inset:0;z-index:10;pointer-events:none}
+  #fx{position:fixed;inset:0;z-index:18;pointer-events:none}
 
   .reset-btn{position:fixed;left:max(1rem,env(safe-area-inset-left,0px));bottom:calc(1rem + env(safe-area-inset-bottom,0px));z-index:20;font:600 .85rem var(--body);padding:.5rem 1rem;border-radius:999px;border:2px solid #fff;background:rgba(42,26,32,.8);color:#fff;cursor:pointer}
   .reset-btn:focus-visible,.modal input:focus-visible,.modal button:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
@@ -80,6 +80,19 @@
   .frame.film{animation:glow 2.2s ease-in-out infinite}
   @keyframes glow{50%{filter:drop-shadow(0 0 22px rgba(242,184,75,.7))}}
   @media (prefers-reduced-motion:reduce){.frame.film{animation:none}*{transition-duration:.01s!important}}
+
+  .btn-row{display:flex;gap:1rem;flex-wrap:wrap;justify-content:center}
+  .abort-msg{position:fixed;inset:0;z-index:15;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:1.2rem;padding:1rem;background:rgba(120,170,220,.35);transition:opacity .35s;pointer-events:auto}
+  .cloud-heart{position:relative;width:min(92vw,520px);aspect-ratio:1;display:flex;align-items:center;justify-content:center;
+    filter:drop-shadow(0 18px 30px rgba(80,120,180,.35));transition:transform .35s,opacity .35s}
+  .cloud-heart.boom{transform:scale(1.35);opacity:0}
+  .cloud-heart svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .cloud-heart .msg{position:relative;z-index:1;width:48%;margin-top:-4%;font-family:var(--display);font-size:clamp(.95rem,3.6vw,1.55rem);
+    line-height:1.2;text-align:center;color:#6b2a45;text-shadow:0 1px 0 #fff,0 2px 8px rgba(255,255,255,.8)}
+  .back-btn{position:fixed;bottom:calc(2rem + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:16}
+  .back-btn:hover,.back-btn:active,.back-btn:focus-visible{transform:translateX(-50%);box-shadow:0 6px 0 #a8741a,0 12px 30px rgba(0,0,0,.4)}
+  .frame.stable,.frame.stable:hover{transform:none!important;transition:none}
 </style>
 </head>
 <body>
@@ -88,10 +101,40 @@
 
 <!-- Screen 1: roulette -->
 <div class="screen" id="wheelUI">
-  <div style="display:flex;gap:1rem;flex-wrap:wrap;justify-content:center">
+  <div class="btn-row">
     <button class="btn" id="spinBtn">Girar</button>
+    <button class="btn alt" id="nocheBtn">Nuestras Citas</button>
   </div>
 </div>
+
+<div class="abort-msg hidden" id="abortMsg" role="dialog" aria-label="Mensaje">
+  <div class="cloud-heart" id="cloudHeart">
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      <defs>
+        <radialGradient id="puff" cx="50%" cy="45%" r="55%">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="55%" stop-color="#f4fbff"/>
+          <stop offset="100%" stop-color="#d7ebff" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <!-- fluffy cloud heart made of overlapping puffs -->
+      <g fill="url(#puff)">
+        <circle cx="70" cy="78" r="42"/><circle cx="130" cy="78" r="42"/>
+        <circle cx="52" cy="98" r="34"/><circle cx="148" cy="98" r="34"/>
+        <circle cx="78" cy="58" r="28"/><circle cx="122" cy="58" r="28"/>
+        <circle cx="100" cy="70" r="36"/><circle cx="100" cy="105" r="40"/>
+        <circle cx="82" cy="125" r="30"/><circle cx="118" cy="125" r="30"/>
+        <circle cx="100" cy="145" r="28"/><circle cx="100" cy="162" r="18"/>
+        <circle cx="60" cy="118" r="24"/><circle cx="140" cy="118" r="24"/>
+        <circle cx="88" cy="88" r="22"/><circle cx="112" cy="88" r="22"/>
+      </g>
+    </svg>
+    <p class="msg">La próxima cita será pronto ;), abrazo virtuaaaallll ;)</p>
+  </div>
+  <button class="btn" id="valeBtn">Vale ;/</button>
+</div>
+
+<button class="btn back-btn hidden" id="backRuleta">Volver a la ruleta</button>
 
 <!-- Reveal -->
 <div class="screen hidden" id="reveal">
@@ -486,50 +529,102 @@ function fxLoop(){
   else { fxRunning = false; fc.clearRect(0,0,innerWidth,innerHeight); }
 }
 
-/* ---- spin logic ---- */
-let spinning = false, winner = -1, pulse = 0, lastSeg = -1, spinId = 0, revealTimer = null;
+/* ---- spin logic (aborts abruptly) ---- */
+let spinning = false, wheelFrozen = false, winner = -1, pulse = 0, lastSeg = -1, spinId = 0, revealTimer = null, abortTimer = null;
 const ease = t => 1 - Math.pow(1-t, 4);
+const abortMsg = document.getElementById('abortMsg');
+const cloudHeart = document.getElementById('cloudHeart');
+const valeBtn = document.getElementById('valeBtn');
+const backRuleta = document.getElementById('backRuleta');
+const nocheBtn = document.getElementById('nocheBtn');
+const PINK = ['#ff2d55','#ff5fa2','#ff8ac4','#ffb3d9','#ff4d6d','#ff77a9','#ff9ec7','#e91e8c'];
+
+function pinkBurst(cx, cy){
+  for(let i=0;i<180;i++){
+    const a = rnd(0,6.283), sp = Math.sqrt(Math.random())*11+1.5;
+    P.push({k:'f', x:cx, y:cy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-2,
+      color:pick(PINK), g:.04, drag:.97, life:rnd(70,120), max:120, s:rnd(2.5,5), split:Math.random()<.2});
+  }
+  for(let i=0;i<90;i++){
+    const left = i%2===0;
+    P.push({k:'c', x:cx, y:cy, vx:(left?-1:1)*rnd(2,10), vy:-rnd(4,16), g:.22, drag:.985,
+      life:rnd(90,160), max:160, color:pick(PINK), s:rnd(8,16), r:rnd(0,6), vr:rnd(-.35,.35)});
+  }
+  startFx(); sfx.boom(); tone(420,.5,'sine',.08,0,180); noise(.35,.25,800);
+}
 
 spinBtn.onclick = () => {
-  if(spinning) return;
+  if(spinning || wheelFrozen) return;
   initAudio(); lastSeg = -1; const myId = ++spinId;
-  spinning = true; spinBtn.disabled = true;
-  winner = Math.floor(Math.random()*N);
-  const center = winner*STEP + STEP/2;
-  const base = Math.PI/2 - center;                // put winner under the pointer
+  spinning = true; spinBtn.disabled = true; nocheBtn.disabled = true;
+  abortMsg.classList.add('hidden'); cloudHeart.classList.remove('boom');
   const cur = wheel.rotation.z;
-  const turns = Math.ceil((cur-base)/(Math.PI*2)) + (reduceMotion ? 1 : 6);
-  const target = base + turns*Math.PI*2;
-  const dur = reduceMotion ? 800 : 5200, t0 = performance.now();
+  const speed = reduceMotion ? 4.5 : 9;          // rad/s, linear — freezes hard on stop
+  const stopMs = reduceMotion ? 420 : 900 + Math.random()*250;
+  const t0 = performance.now();
   (function tick(now){
     if(myId !== spinId) return;
-    const t = Math.min((now-t0)/dur, 1);
-    wheel.rotation.z = cur + (target-cur)*ease(t);
-    const seg = Math.floor(wheel.rotation.z / STEP);
+    const elapsed = now - t0;
+    wheel.rotation.z = cur + speed * (elapsed/1000);
+    const seg = Math.floor(((wheel.rotation.z % (Math.PI*2)) + Math.PI*2) % (Math.PI*2) / STEP);
     if(seg !== lastSeg){ if(lastSeg !== -1) sfx.tick(); lastSeg = seg; }
-    if(t<1) requestAnimationFrame(tick);
-    else { spinning = false; pulse = 1; sfx.fanfare(); confetti(); revealWinner(); }
+    if(elapsed < stopMs) requestAnimationFrame(tick);
+    else {
+      spinning = false;
+      wheelFrozen = true;
+      board.rotation.y = 0;
+      pulse = 1.4;
+      tone(180,.35,'sawtooth',.08,0,60);
+      noise(.25,.2,400);
+      abortMsg.classList.remove('hidden');
+    }
   })(t0);
 };
 
-function revealWinner(){
-  marks[winner].material.map = markTexture('🎬');
-  marks[winner].material.needsUpdate = true;
-  setTimeout(() => { pulse = 1.6; }, 400);
-  revealTimer = setTimeout(() => {
-    document.getElementById('wheelUI').classList.add('hidden');
-    document.getElementById('reveal').classList.remove('hidden');
-    fireworksShow(8000);
-  }, 2200);
-}
+valeBtn.onclick = () => {
+  const r = cloudHeart.getBoundingClientRect();
+  pinkBurst(r.left + r.width/2, r.top + r.height/2);
+  cloudHeart.classList.add('boom');
+  clearTimeout(abortTimer);
+  abortTimer = setTimeout(() => {
+    abortMsg.classList.add('hidden');
+    cloudHeart.classList.remove('boom');
+    wheelFrozen = false;
+    spinBtn.disabled = false;
+    nocheBtn.disabled = false;
+  }, 420);
+};
 
-document.getElementById('nextBtn').onclick = () => {
+function goToFrames(){
+  clearTimeout(abortTimer); abortMsg.classList.add('hidden'); cloudHeart.classList.remove('boom');
+  wheelFrozen = false;
   stopShow();
   document.getElementById('reveal').classList.add('hidden');
   document.getElementById('wheelUI').classList.add('hidden');
   board.visible = stand.visible = false;
   buildFrames();
+  backRuleta.classList.remove('hidden');
   setTimeout(() => document.getElementById('frames').classList.remove('hidden'), 300);
+}
+
+nocheBtn.onclick = () => {
+  if(spinning || wheelFrozen) return;
+  initAudio();
+  goToFrames();
+};
+
+document.getElementById('nextBtn').onclick = () => goToFrames();
+
+backRuleta.onclick = () => {
+  stopShow(); P = []; rockets = [];
+  fc.clearRect(0,0,innerWidth,innerHeight);
+  backRuleta.classList.add('hidden');
+  document.getElementById('frames').classList.add('hidden');
+  document.getElementById('reveal').classList.add('hidden');
+  board.visible = stand.visible = true;
+  document.getElementById('wheelUI').classList.remove('hidden');
+  spinBtn.disabled = false;
+  nocheBtn.disabled = false;
 };
 
 /* ---- render loop ---- */
@@ -538,7 +633,7 @@ const clock = new THREE.Clock();
   requestAnimationFrame(loop);
   const t = clock.getElapsedTime();
   grassU.uTime.value = t; fl.rotation.z = Math.sin(t*.9)*.006;
-  if(!spinning && !reduceMotion) board.rotation.y = Math.sin(t*.6)*.12;
+  if(!spinning && !wheelFrozen && !reduceMotion) board.rotation.y = Math.sin(t*.6)*.12;
   pulse *= .94; board.scale.setScalar(1 + pulse*.06);
   clouds.forEach((c,i)=>{ c.position.x += .004*(1+i%3); if(c.position.x>45) c.position.x=-45; });
   renderer.render(scene,camera);
@@ -571,21 +666,26 @@ function buildFrames(){
     const b = document.createElement('button');
     b.className = 'frame'; b.style.setProperty('--c1', COLORS[(i*2)%N]); b.style.setProperty('--c2', COLORS[(i*2+3)%N]);
     if(i===filmAt){
-      b.classList.add('film');
-      renderFilm(b);
-      b.onclick = () => { if(!savedFilm) openGame(); };
+      b.classList.add('film','stable');
+      b.setAttribute('aria-label','Noche de Película — When Harry Met Sally');
+      b.innerHTML = '<div class="face"><img alt="When Harry Met Sally" src="posters/WhenHarryMetSallyPoster.jpg"><div class="poster-text"><b>Noche de Película</b><span>When Harry Met Sally</span></div></div>';
+      b.onclick = () => {
+        initAudio();
+        sfx.fanfare();
+        confetti();
+        fireworksShow(10000);
+      };
     } else {
       b.setAttribute('aria-label','Marco misterioso');
       b.innerHTML = '<div class="face"><span class="q">?</span></div>';
       b.onclick = () => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); };
+      b.addEventListener('pointermove', e => {
+        const r = b.getBoundingClientRect();
+        const x = (e.clientX-r.left)/r.width-.5, y = (e.clientY-r.top)/r.height-.5;
+        b.style.transform = `rotateY(${x*22}deg) rotateX(${-y*22}deg) translateZ(14px)`;
+      });
+      b.addEventListener('pointerleave', () => b.style.transform = '');
     }
-    // 3D tilt following the pointer
-    b.addEventListener('pointermove', e => {
-      const r = b.getBoundingClientRect();
-      const x = (e.clientX-r.left)/r.width-.5, y = (e.clientY-r.top)/r.height-.5;
-      b.style.transform = `rotateY(${x*22}deg) rotateX(${-y*22}deg) translateZ(14px)`;
-    });
-    b.addEventListener('pointerleave', () => b.style.transform = '');
     grid.appendChild(b);
   }
 }
@@ -713,14 +813,16 @@ document.getElementById('pwOk').onclick = tryReset;
 document.getElementById('pwForm').onsubmit = ev => { ev.preventDefault(); tryReset(); };
 addEventListener('keydown', ev => { if(ev.key === 'Escape') closePw(); });
 function resetApp(){
-  closeGame(); spinId++; clearTimeout(revealTimer); stopShow(); P = []; rockets = [];
+  closeGame(); spinId++; clearTimeout(revealTimer); clearTimeout(abortTimer); stopShow(); P = []; rockets = [];
   fc.clearRect(0,0,innerWidth,innerHeight);
-  spinning = false; winner = -1; lastSeg = -1; pulse = 0; wheel.rotation.z = 0; board.visible = stand.visible = true;
+  spinning = false; wheelFrozen = false; winner = -1; lastSeg = -1; pulse = 0; wheel.rotation.z = 0; board.visible = stand.visible = true;
   marks.forEach(m => { m.material.map = markTexture('?'); m.material.needsUpdate = true; });
   document.getElementById('grid').innerHTML = '';
-  ['reveal','frames'].forEach(id => document.getElementById(id).classList.add('hidden'));
+  ['reveal','frames','abortMsg'].forEach(id => document.getElementById(id).classList.add('hidden'));
+  cloudHeart.classList.remove('boom');
+  backRuleta.classList.add('hidden');
   document.getElementById('wheelUI').classList.remove('hidden');
-  spinBtn.disabled = false;
+  spinBtn.disabled = false; nocheBtn.disabled = false;
 }
 </script>
 </body>
